@@ -1,6 +1,5 @@
 from datetime import date, datetime
 
-
 from pydantic import NaiveDatetime
 from sqlmodel import Field, SQLModel
 

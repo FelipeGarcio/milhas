@@ -1,0 +1,89 @@
+"""Teste de fumaça das páginas: rodam sem exceção com banco vazio e com dados."""
+
+from datetime import date, timedelta
+
+import pytest
+from sqlmodel import create_engine, select
+from streamlit.testing.v1 import AppTest
+
+from core import db
+from core.models import Cotacao, CustoMilheiro, Promocao, Saldo
+
+PAGINAS = ["../app.py"]
+HOJE = date.today()
+
+
+@pytest.fixture(autouse=True)
+def banco_temporario(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, "engine", create_engine(f"sqlite:///{tmp_path / 't.db'}"))
+    db.init_db()
+
+
+def _popular():
+    with db.get_session() as s:
+        livelo, azul = db.programa_por_nome(s, "Livelo"), db.programa_por_nome(s, "Azul Fidelidade")
+        ida = HOJE + timedelta(days=120)
+        s.add_all([
+            Saldo(programa_id=livelo.id, pontos=120_000, validade=HOJE + timedelta(days=30)),
+            Saldo(programa_id=azul.id, pontos=10_000),
+            CustoMilheiro(programa_id=livelo.id, valor_centavos=2_500),
+            Promocao(origem_id=livelo.id, destino_id=azul.id, bonus_pct=90, inicio=HOJE, fim=HOJE + timedelta(days=1)),
+            Cotacao(origem="MGF", destino="LHR", data_ida=ida, preco_dinheiro_centavos=900_000, passageiros=2, companhia="TAP",
+                    data_pesquisa=HOJE - timedelta(days=10)),
+            Cotacao(origem="MGF", destino="LHR", data_ida=ida, preco_dinheiro_centavos=800_000, passageiros=2, companhia="TAP"),
+            Cotacao(origem="MGF", destino="LHR", data_ida=ida + timedelta(days=2), programa_id=azul.id, pontos=150_000,
+                    taxas_centavos=60_000, companhia="Azul"),
+        ])  # fmt: skip
+        s.commit()
+
+
+@pytest.mark.parametrize("pagina", PAGINAS)
+def test_pagina_vazia(pagina):
+    at = AppTest.from_file(pagina, default_timeout=30).run()
+    assert not at.exception
+
+
+@pytest.mark.parametrize("pagina", PAGINAS)
+def test_pagina_com_dados(pagina):
+    _popular()
+    at = AppTest.from_file(pagina, default_timeout=30).run()
+    assert not at.exception
+    avisos = " ".join(w.value for w in at.warning)
+    assert "termina" in avisos and "vencem" in avisos and "menor preço" in avisos
+
+
+def test_comparar_ranking():
+    _popular()
+    at = AppTest.from_file("../app.py", default_timeout=30).run()
+    ranking = at.dataframe[0].value
+    azul = ranking[ranking["Pagamento"] == "Azul Fidelidade"].iloc[0]
+    # milheiro Azul = 2500 / 1,9 = 1316; custo = 150 × 13,16 + 600 = 2574,00
+    assert azul["Milheiro usado"] == "R$ 13,16"
+    assert azul["Custo efetivo/pax"] == "R$ 2.574,00"
+    # referência: R$ 4.000/pax -> (4000 - 600) / 150 = 22,67 por milheiro
+    assert azul["Valor do milheiro"] == "R$ 22,67"
+    # 150.000 - 10.000 de saldo Azul = 140.000 / 1,9 = 73.685 Livelo
+    assert azul["Livelo a transferir (1 pax)"] == "73.685"
+    assert azul["Cobre 1 pax"] == "✅" and azul["Cobre 2 pax"] == "❌"
+    assert ranking.iloc[0]["Pagamento"] == "Azul Fidelidade"  # mais barato primeiro
+
+
+def test_comparar_salva_cotacao():
+    at = AppTest.from_file("../app.py", default_timeout=30).run()
+    at.number_input[1].set_value(5000.0)  # preço (passageiros é o [0])
+    at.button[0].click().run()
+    assert not at.exception
+    assert "Cotação salva." in [x.value for x in at.success]
+    assert at.dataframe  # ranking aparece
+
+
+def test_comparar_salvar_edicoes_sem_mudar_nada_preserva_dados():
+    _popular()
+    with db.get_session() as s:
+        antes = [c.model_dump() for c in s.exec(select(Cotacao).order_by(Cotacao.id))]
+    at = AppTest.from_file("../app.py", default_timeout=30).run()
+    next(b for b in at.button if b.label == "Salvar alterações").click().run()
+    assert not at.exception
+    assert "Alterações salvas." in [x.value for x in at.success]
+    with db.get_session() as s:
+        assert [c.model_dump() for c in s.exec(select(Cotacao).order_by(Cotacao.id))] == antes

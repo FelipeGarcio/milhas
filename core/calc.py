@@ -32,6 +32,19 @@ def pontos_livelo_necessarios(
     return ceil(n / multiplo) * multiplo
 
 
+def livelo_a_transferir(
+    pontos_necessarios: int,
+    saldo_destino: int,
+    paridade: float,
+    bonus_pct: float,
+    minimo: int = 0,
+    multiplo: int = 1,
+) -> int:
+    """Pontos de origem a transferir, descontando o que já tenho no programa de destino."""
+    falta = max(0, pontos_necessarios - saldo_destino)
+    return pontos_livelo_necessarios(falta, paridade, bonus_pct, minimo, multiplo)
+
+
 def custo_milheiro_destino(milheiro_origem_centavos: int, paridade: float, bonus_pct: float) -> int:
     return round(milheiro_origem_centavos / _fator(paridade, bonus_pct))
 
@@ -73,11 +86,26 @@ def promocao_terminando(fim: date, hoje: date, dias: int = 3) -> bool:
     return 0 <= dias_restantes(fim, hoje) < dias
 
 
+def centavos(reais: float) -> int:
+    """Converte o valor digitado em reais para centavos."""
+    return round(reais * 100)
+
+
 def brl(centavos: int) -> str:
     """1234567 -> 'R$ 12.345,67'."""
     sinal = "-" if centavos < 0 else ""
     reais, cents = divmod(abs(centavos), 100)
     return f"{sinal}R$ {reais:,}".replace(",", ".") + f",{cents:02d}"
+
+
+def pts(n: int) -> str:
+    """95000 -> '95.000'."""
+    return f"{n:,}".replace(",", ".")
+
+
+def pct_br(x: float) -> str:
+    """12.345 -> '12,3%'."""
+    return f"{x:.1f}".replace(".", ",") + "%"
 
 
 def data_br(d: date) -> str:

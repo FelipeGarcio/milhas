@@ -5,15 +5,19 @@ import pytest
 from core.calc import (
     bonus_aplicavel,
     brl,
+    centavos,
     custo_efetivo,
     custo_milheiro_destino,
     data_br,
     dias_restantes,
     economia,
+    livelo_a_transferir,
+    pct_br,
     pontos_livelo_necessarios,
     pontos_recebidos,
     pontos_vencendo,
     promocao_terminando,
+    pts,
     valor_por_milheiro,
 )
 
@@ -66,6 +70,13 @@ def test_necessarios_ida_e_volta_com_recebidos():
     n = pontos_livelo_necessarios(77_777, 1.0, 80)
     assert pontos_recebidos(n, 1.0, 80) >= 77_777
     assert pontos_recebidos(n - 1, 1.0, 80) < 77_777
+
+
+# livelo_a_transferir
+def test_livelo_a_transferir_desconta_saldo_destino():
+    assert livelo_a_transferir(95_000, 0, 1.0, 90) == 50_000
+    assert livelo_a_transferir(95_000, 19_000, 1.0, 90) == 40_000
+    assert livelo_a_transferir(95_000, 200_000, 1.0, 90, minimo=1_000) == 0
 
 
 # custo_milheiro_destino
@@ -129,6 +140,12 @@ def test_promocao_terminando():
 
 
 # formatação
+def test_centavos():
+    assert centavos(13.16) == 1_316
+    assert centavos(0.29) == 29  # 0.29 * 100 = 28.999...
+    assert centavos(0) == 0
+
+
 def test_brl():
     assert brl(123_456) == "R$ 1.234,56"
     assert brl(5) == "R$ 0,05"
@@ -139,3 +156,13 @@ def test_brl():
 
 def test_data_br():
     assert data_br(date(2026, 3, 5)) == "05/03/2026"
+
+
+def test_pts():
+    assert pts(95_000) == "95.000"
+    assert pts(0) == "0"
+
+
+def test_pct_br():
+    assert pct_br(12.345) == "12,3%"
+    assert pct_br(-20) == "-20,0%"
