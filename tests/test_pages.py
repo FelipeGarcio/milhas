@@ -7,9 +7,9 @@ from sqlmodel import create_engine, select
 from streamlit.testing.v1 import AppTest
 
 from core import db
-from core.models import Cotacao, CustoMilheiro, Promocao, Saldo
+from core.models import Cotacao, CustoMilheiro, Promocao, RegraTransferencia, Saldo
 
-PAGINAS = ["../app.py"]
+PAGINAS = ["../app.py", "../pages/2_Promocoes.py", "../pages/3_Carteira.py"]
 HOJE = date.today()
 
 
@@ -87,3 +87,42 @@ def test_comparar_salvar_edicoes_sem_mudar_nada_preserva_dados():
     assert "Alterações salvas." in [x.value for x in at.success]
     with db.get_session() as s:
         assert [c.model_dump() for c in s.exec(select(Cotacao).order_by(Cotacao.id))] == antes
+
+
+def test_promocoes_compara_com_historico():
+    _popular()
+    with db.get_session() as s:
+        livelo, azul = db.programa_por_nome(s, "Livelo"), db.programa_por_nome(s, "Azul Fidelidade")
+        inicio = HOJE - timedelta(days=90)
+        s.add(Promocao(origem_id=livelo.id, destino_id=azul.id, bonus_pct=100, inicio=inicio, fim=inicio))
+        s.commit()
+    at = AppTest.from_file("../pages/2_Promocoes.py", default_timeout=30).run()
+    assert not at.exception
+    ativas, historico = at.dataframe[0].value, at.dataframe[1].value
+    assert ativas.iloc[0]["Vs. últimos 12 meses"].startswith("⏳")  # 90% < 100% anterior
+    assert ativas.iloc[0]["Dias restantes"] == 1
+    linha = historico.iloc[0]
+    assert (linha["Promoções"], linha["Média"], linha["Máximo"]) == (2, "95%", "100%")
+
+
+def test_promocoes_salvar_regras_sem_mudar_preserva_paridades():
+    with db.get_session() as s:
+        antes = sorted((r.destino_id, r.paridade) for r in s.exec(select(RegraTransferencia)))
+    at = AppTest.from_file("../pages/2_Promocoes.py", default_timeout=30).run()
+    next(b for b in at.button if b.label == "Salvar regras").click().run()
+    assert not at.exception
+    with db.get_session() as s:
+        assert sorted((r.destino_id, r.paridade) for r in s.exec(select(RegraTransferencia))) == antes
+
+
+def test_carteira_valor_estimado_e_clube():
+    _popular()
+    at = AppTest.from_file("../pages/3_Carteira.py", default_timeout=30).run()
+    assert not at.exception
+    # Livelo 120.000 × R$ 25,00 = R$ 3.000,00; Azul 10.000 × R$ 13,16 = R$ 131,60
+    assert at.metric[0].value == "R$ 3.131,60"
+    livelo = at.dataframe[0].value.iloc[0]
+    assert livelo["Vence em até 60 dias"] == "120.000" and livelo["Vence em até 90 dias"] == "120.000"
+    at.toggle[0].set_value(True).run()  # Azul é a primeira companhia
+    with db.get_session() as s:
+        assert db.programa_por_nome(s, "Azul Fidelidade").clube_ativo

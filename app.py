@@ -8,11 +8,9 @@ from sqlmodel import select
 
 from core import db
 from core.calc import (
-    bonus_aplicavel,
     brl,
     centavos,
     custo_efetivo,
-    custo_milheiro_destino,
     data_br,
     economia,
     livelo_a_transferir,
@@ -36,10 +34,9 @@ with db.get_session() as s:
         r.destino_id: r
         for r in s.exec(select(RegraTransferencia).where(RegraTransferencia.origem_id == livelo.id))
     }
-    promos = [p for p in db.promocoes_ativas(s, hoje) if p.origem_id == livelo.id]
     saldos = {pid: sd.pontos for pid, sd in db.saldos_atuais(s).items()}
-    mil_livelo = db.ultimo_milheiro(s, livelo.id)
-    mil_proprio = {pid: db.ultimo_milheiro(s, pid) for pid in progs}
+    bonus_atual = {pid: db.melhor_bonus(s, pid, hoje) for pid in progs}
+    milheiro_calculado = {pid: db.milheiro_programa(s, pid, hoje) for pid in progs}
 
 companhias = {p.nome: p.id for p in progs.values() if p.tipo == "companhia"}
 ultima = cotacoes[-1] if cotacoes else None
@@ -110,32 +107,12 @@ na_janela = [x for x in da_rota if abs((x.data_ida - ref_ida).days) <= janela]
 
 
 # ---------- Milheiro de cada programa ----------
-def melhor_bonus(pid: int) -> float:
-    clube = progs[pid].clube_ativo
-    return max(
-        (bonus_aplicavel(p.bonus_pct, p.bonus_pct_clube, clube) for p in promos if p.destino_id == pid),
-        default=0.0,
-    )
-
-
-def milheiro_calculado(pid: int) -> tuple[int | None, str]:
-    regra = regras.get(pid)
-    if regra and mil_livelo:
-        bonus = melhor_bonus(pid)
-        v = custo_milheiro_destino(mil_livelo.valor_centavos, regra.paridade, bonus)
-        promo = f"promoção de {bonus:g}%" if bonus else "sem promoção ativa"
-        return v, f"Livelo a {brl(mil_livelo.valor_centavos)}, paridade {regra.paridade:.4g}, {promo}"
-    if m := mil_proprio.get(pid):
-        return m.valor_centavos, f"último custo registrado em {data_br(m.data)}"
-    return None, "Sem custo do milheiro: cadastre o da Livelo na Carteira ou digite aqui."
-
-
 pids = sorted({x.programa_id for x in na_janela if x.programa_id})
 milheiro: dict[int, int | None] = {}
 if pids:
     with st.expander("Milheiro usado no cálculo (R$ por 1.000 pontos) — edite para sobrescrever", True):
         for col, pid in zip(st.columns(len(pids)), pids):
-            v, fonte = milheiro_calculado(pid)
+            v, fonte = milheiro_calculado[pid]
             # a key inclui o valor calculado para a sobrescrita não sobreviver a uma mudança de dados
             r = col.number_input(
                 progs[pid].nome, 0.0, value=(v or 0) / 100, step=0.5, format="%.2f", key=f"mil_{pid}_{v}"
@@ -192,7 +169,7 @@ for x in na_janela:
         valor, pct = economia(ref_dinheiro, linha["_custo"])
         linha["Economia vs dinheiro"] = f"{brl(valor)} ({pct_br(pct)})"
     if regra := regras.get(pid):
-        bonus, saldo_dest = melhor_bonus(pid), saldos.get(pid, 0)
+        bonus, saldo_dest = bonus_atual[pid], saldos.get(pid, 0)
         # shortcut: ignora limite_bonus da promoção; vale revisar em transferências muito grandes
         n1, n2 = (
             livelo_a_transferir(pp * k, saldo_dest, regra.paridade, bonus, regra.minimo, regra.multiplo)

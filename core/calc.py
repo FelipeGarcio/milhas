@@ -74,6 +74,39 @@ def bonus_aplicavel(bonus_pct: float, bonus_pct_clube: float | None, clube_ativo
     return bonus_pct
 
 
+def resumo_bonus(historico: list[float]) -> tuple[float, float] | None:
+    """(média, máximo) dos bônus; None se não houver histórico."""
+    if not historico:
+        return None
+    return sum(historico) / len(historico), max(historico)
+
+
+def avaliar_bonus(atual: float, historico: list[float]) -> str:
+    """Compara o bônus atual com as outras promoções do mesmo par."""
+    resumo = resumo_bonus(historico)
+    if resumo is None:
+        return "sem histórico para comparar"
+    media, maximo = resumo
+    if atual >= maximo:
+        return "🔥 igual ou acima do máximo"
+    if atual >= media:
+        return "👍 acima da média"
+    return "⏳ abaixo da média: talvez valha esperar"
+
+
+def razao_de_paridade(paridade: float) -> tuple[float, float]:
+    """1/3.5 -> (3.5, 1.0): quantos pontos de origem viram quantos no destino."""
+    if paridade >= 1:
+        return 1.0, round(paridade, 4)
+    return round(1 / paridade, 4), 1.0
+
+
+def paridade_de_razao(de: float, para: float) -> float:
+    if de <= 0 or para <= 0:
+        raise ValueError("razão deve ser positiva")
+    return para / de
+
+
 def dias_restantes(data: date, hoje: date) -> int:
     return (data - hoje).days
 

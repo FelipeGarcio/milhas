@@ -3,6 +3,10 @@ from datetime import date
 import pytest
 
 from core.calc import (
+    avaliar_bonus,
+    paridade_de_razao,
+    razao_de_paridade,
+    resumo_bonus,
     bonus_aplicavel,
     brl,
     centavos,
@@ -118,6 +122,34 @@ def test_bonus_aplicavel():
     assert bonus_aplicavel(80, 100, clube_ativo=True) == 100
     assert bonus_aplicavel(80, 100, clube_ativo=False) == 80
     assert bonus_aplicavel(80, None, clube_ativo=True) == 80
+
+
+# histórico de bônus
+def test_resumo_bonus():
+    assert resumo_bonus([80, 100, 90]) == (90, 100)
+    assert resumo_bonus([]) is None
+
+
+def test_avaliar_bonus():
+    assert avaliar_bonus(100, [80, 100]).startswith("🔥")
+    assert avaliar_bonus(95, [80, 100]).startswith("👍")
+    assert avaliar_bonus(70, [80, 100]).startswith("⏳")
+    assert avaliar_bonus(70, []) == "sem histórico para comparar"
+
+
+# paridade <-> razão
+def test_razao_paridade_ida_e_volta():
+    assert razao_de_paridade(1.0) == (1.0, 1.0)
+    assert razao_de_paridade(IBERIA) == (3.5, 1.0)
+    assert razao_de_paridade(1 / 3) == (3.0, 1.0)
+    assert razao_de_paridade(2.0) == (1.0, 2.0)
+    assert paridade_de_razao(3.5, 1) == IBERIA
+    assert paridade_de_razao(1, 2) == 2.0
+
+
+def test_paridade_de_razao_invalida():
+    with pytest.raises(ValueError):
+        paridade_de_razao(0, 1)
 
 
 # alertas
