@@ -9,7 +9,7 @@ from streamlit.testing.v1 import AppTest
 from core import db
 from core.models import Cotacao, CustoMilheiro, Promocao, RegraTransferencia, Saldo
 
-PAGINAS = ["../app.py", "../pages/2_Promocoes.py", "../pages/3_Carteira.py"]
+PAGINAS = ["../app.py", "../pages/2_Promocoes.py", "../pages/3_Carteira.py", "../pages/4_Historico.py"]
 HOJE = date.today()
 
 
@@ -126,3 +126,28 @@ def test_carteira_valor_estimado_e_clube():
     at.toggle[0].set_value(True).run()  # Azul é a primeira companhia
     with db.get_session() as s:
         assert db.programa_por_nome(s, "Azul Fidelidade").clube_ativo
+
+
+def test_historico_menor_por_mes_e_csv(monkeypatch):
+    import streamlit as st
+
+    capturado = {}
+    original = st.download_button
+
+    def espiao(label, data, **kw):
+        capturado["csv"] = data.decode("utf-8-sig")
+        return original(label, data, **kw)
+
+    monkeypatch.setattr(st, "download_button", espiao)
+    _popular()
+    at = AppTest.from_file("../pages/4_Historico.py", default_timeout=30).run()
+    assert not at.exception
+    tabela = at.dataframe[0].value.iloc[0]
+    assert tabela["Menor em dinheiro/pax"] == "R$ 4.000,00"
+    assert tabela["Menos pontos/pax"] == "150.000 + R$ 600,00"
+    assert len(at.get("plotly_chart")) == 2
+    linhas = capturado["csv"].splitlines()
+    assert linhas[0].startswith("Pesquisa;Rota;Ida;")
+    assert len(linhas) == 4  # cabeçalho + 3 cotações
+    assert ";4000,00;" in capturado["csv"]  # R$ 8.000 / 2 pax, vírgula decimal
+    assert ";150000;600,00;" in capturado["csv"]  # pontos inteiros, taxas em reais
